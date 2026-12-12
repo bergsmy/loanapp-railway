@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pinjaman Online</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, sans-serif; margin: 0; background: #f5f5f5; }
+    .container { max-width: 480px; margin: 0 auto; padding: 16px; }
+    .card { background: #fff; border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: 0 2px 8px rgba(0,0,0,.06); }
+    h1 { font-size: 22px; margin: 0 0 16px; }
+    input, select, textarea, button { width: 100%; padding: 12px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px; font-size: 16px; }
+    button { background: #007AFF; color: #fff; border: none; font-weight: 600; cursor: pointer; }
+    button:disabled { opacity: .6; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .tabs button { background: #e0e0e0; color: #333; }
+    .tabs button.active { background: #007AFF; color: #fff; }
+    .hidden { display: none; }
+    .status { font-weight: 600; }
+    .Pending { color: #f39c12; }
+    .Approved { color: #27ae60; }
+    .Rejected { color: #e74c3c; }
+    .Disbursed { color: #3498db; }
+    .loan-item { border-bottom: 1px solid #eee; padding: 12px 0; }
+    .offer { border: 1px solid #eee; border-radius: 10px; padding: 14px; margin-bottom: 10px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div id="loginScreen">
+      <div class="card">
+        <h1>Login</h1>
+        <div id="step1">
+          <input type="tel" id="phone" placeholder="Nombor Telefon (0123456789)" />
+          <button onclick="requestOtp()">Hantar OTP</button>
+        </div>
+        <div id="step2" class="hidden">
+          <p>OTP dihantar ke <span id="phoneDisplay"></span></p>
+          <input type="text" id="otp" placeholder="6 digit OTP" maxlength="6" />
+          <button onclick="verifyOtp()">Sahkan</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="mainScreen" class="hidden">
+      <div class="tabs">
+        <button class="active" onclick="showTab('dashboard')">Status</button>
+        <button onclick="showTab('offers')">Tawaran</button>
+        <button onclick="showTab('apply')">Mohon</button>
+      </div>
+
+      <div id="tab-dashboard" class="card">
+        <h1>Status Pinjaman</h1>
+        <div id="loanList">Memuatkan...</div>
+      </div>
+
+      <div id="tab-offers" class="card hidden">
+        <h1>Tawaran</h1>
+        <div id="offerList"></div>
+      </div>
+
+      <div id="tab-apply" class="card hidden">
+        <h1>Mohon Pinjaman</h1>
+        <input type="text" id="name" placeholder="Nama Penuh" />
+        <input type="text" id="ic" placeholder="No. IC" />
+        <input type="text" id="income" placeholder="Pendapatan Bulanan" />
+        <input type="number" id="amount" placeholder="Jumlah Pinjaman (RM)" />
+        <select id="loanType">
+          <option>Quick Loan</option>
+          <option>Pinjaman Kereta</option>
+          <option>Pendidikan</option>
+          <option>Perubatan</option>
+        </select>
+        <button onclick="submitLoan()">Hantar Permohonan</button>
+      </div>
+
+      <button onclick="logout()" style="background:#e74c3c;margin-top:10px">Logout</button>
+    </div>
+  </div>
+
+  <script>
+    const API = '';
+    let token = localStorage.getItem('token');
+    let phone = localStorage.getItem('phone');
+
+    function show(el) { document.getElementById(el).classList.remove('hidden'); }
+    function hide(el) { document.getElementById(el).classList.add('hidden'); }
+
+    async function requestOtp() {
+      const p = document.getElementById('phone').value;
+      if (p.length < 10) return alert('Nombor tidak sah');
+      const res = await fetch(API + '/api/otp/request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: p })
+      });
+      const data = await res.json();
+      if (data.success) {
+        phone = p;
+        document.getElementById('phoneDisplay').textContent = p;
+        hide('step1'); show('step2');
+      } else alert(data.message || 'Gagal');
+    }
+
+    async function verifyOtp() {
+      const otp = document.getElementById('otp').value;
+      const res = await fetch(API + '/api/otp/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, otp })
+      });
+      const data = await res.json();
+      if (data.success) {
+        token = data.token;
+        localStorage.setItem('token', token);
+        localStorage.setItem('phone', phone);
+        showMain();
+      } else alert(data.message || 'OTP salah');
+    }
+
+    function showMain() {
+      hide('loginScreen');
+      show('mainScreen');
+      loadLoans();
+      loadOffers();
+    }
+
+    function logout() {
+      localStorage.clear();
+      location.reload();
+    }
+
+    function showTab(name) {
+      ['dashboard','offers','apply'].forEach(t => hide('tab-'+t));
+      show('tab-'+name);
+      document.querySelectorAll('.tabs button').forEach(b => b.classList.remove('active'));
+      event.target.classList.add('active');
+    }
+
+    async function loadLoans() {
+      const res = await fetch(API + '/api/loans');
+      const data = await res.json();
+      const list = data.loans || [];
+      document.getElementById('loanList').innerHTML = list.length
+        ? list.map(l => `
+            <div class="loan-item">
+              <strong>RM ${l.loanAmount}</strong> 
+              <span class="status ${l.status}">${l.status}</span><br>
+              <small>${l.loanType} • ${new Date(l.submittedAt).toLocaleDateString()}</small>
+              ${l.note ? '<br><small>'+l.note+'</small>' : ''}
+            </div>
+          `).join('')
+        : 'Belum ada permohonan';
+    }
+
+    async function loadOffers() {
+      const res = await fetch(API + '/api/offers');
+      const data = await res.json();
+      document.getElementById('offerList').innerHTML = (data.offers || []).map(o => `
+        <div class="offer">
+          <strong>${o.title}</strong><br>
+          <span style="color:#27ae60">${o.rate}</span><br>
+          RM ${o.minAmount} - ${o.maxAmount}<br>
+          <small>${o.description}</small>
+        </div>
+      `).join('');
+    }
+
+    async function submitLoan() {
+      const payload = {
+        name: document.getElementById('name').value,
+        ic: document.getElementById('ic').value,
+        phone: phone,
+        income: document.getElementById('income').value,
+        loanAmount: document.getElementById('amount').value,
+        loanType: document.getElementById('loanType').value,
+        submittedAt: new Date().toISOString()
+      };
+      if (!payload.name || !payload.ic || !payload.loanAmount) return alert('Isi maklumat lengkap');
+      const res = await fetch(API + '/api/loan-apply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (data.success) {
+        alert('Permohonan dihantar!');
+        showTab('dashboard');
+        loadLoans();
+      } else alert('Gagal');
+    }
+
+    if (token) showMain();
+  </script>
+</body>
+</html>
